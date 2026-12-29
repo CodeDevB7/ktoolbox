@@ -726,6 +726,7 @@ def test_debian_packaging_ci_and_vm_checklist_consistency() -> None:
     assert "gh release create" in release_text
     assert "dpkg-buildpackage" in release_text
     assert "Kubuntu ${LTS_VERSION} LTS" in release_text
+    assert "^feat(\\([^)]+\\))?!?:" in release_text
 
     bug_tpl = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.md"
     assert bug_tpl.is_file()
