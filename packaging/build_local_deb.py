@@ -109,7 +109,7 @@ def build_deb(output_dir: Path | None = None) -> Path:
             "Maintainer: CodeDevB7 <CodeDevB7@users.noreply.github.com>\n"
             "Depends: python3:any, libglib2.0-bin, policykit-1 | polkitd, "
             "python3-apt, python3-dbus-next\n"
-            "Recommends: python3-pyqt6, switcheroo-control, vainfo\n"
+            "Recommends: acl, python3-pyqt6, switcheroo-control, vainfo\n"
             "Suggests: flatpak, mokutil, network-manager, snapd, timeshift, "
             "ubuntu-drivers-common, waydroid, zerotier-one\n"
             "Section: utils\n"
