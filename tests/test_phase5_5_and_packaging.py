@@ -804,10 +804,19 @@ def test_debian_packaging_ci_and_vm_checklist_consistency() -> None:
     unit_text = (REPO_ROOT / "packaging" / "systemd" / "kubukit-daemon.service").read_text(
         encoding="utf-8"
     )
-    assert "LogsDirectory=kubukit" in unit_text
-    assert "LogsDirectoryMode=0750" in unit_text
-    assert "UMask=0027" in unit_text
-    assert "ExecStart=/usr/bin/python3 -m kubukit.daemon\n" in unit_text
+    unit_directives = {
+        line.strip()
+        for line in unit_text.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    assert "LogsDirectory=kubukit" in unit_directives
+    assert "LogsDirectoryMode=0750" in unit_directives
+    assert "UMask=0027" in unit_directives
+    assert "ProtectHome=read-only" not in unit_directives
+    assert "ProtectHome=yes" not in unit_directives
+    assert "ProtectHome=no" in unit_directives
+    assert "ReadOnlyPaths=/root" in unit_directives
+    assert "ExecStart=/usr/bin/python3 -m kubukit.daemon" in unit_directives
 
     nr_conf = REPO_ROOT / "packaging" / "needrestart" / "99-kubukit.conf"
     assert nr_conf.is_file()
