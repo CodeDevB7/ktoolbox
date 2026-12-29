@@ -50,7 +50,7 @@ SIDEBAR_PAGES: tuple[SidebarItem, ...] = (
     SidebarItem("dashboard", "Dashboard", "view-dashboard", True),
     SidebarItem("apps", "Applications", "applications-all", True),
     SidebarItem("cleaner", "Cleaner", "edit-clear-all", True),
-    SidebarItem("gpu", "GPU & Media", "video-display", True),
+    SidebarItem("gpu", "GPU, Media & Audio", "video-display", True),
     SidebarItem("gaming", "Gaming", "applications-games", True),
     SidebarItem("power", "Power & Battery", "battery", True),
     SidebarItem("integrations", "Integrations & DNS", "network-workgroup", True),
@@ -522,6 +522,39 @@ class GuiController:
         stream = self.services.gpu.reset_app_offload_job(
             desktop_id, dry_run=dry_run, token=token
         )
+        return await self._consume(stream, on_event=on_event)
+
+    async def enable_clean_mic(
+        self,
+        *,
+        source_name: str | None = None,
+        channel_mode: str = "fl",
+        hw_gain_percent: int | None = 28,
+        dry_run: bool = True,
+        token: CancellationToken | None = None,
+        on_event: EventCallback | None = None,
+    ) -> list[ProgressEvent]:
+        """Enable user-space PipeWire WebRTC Clean Mic DSP."""
+        assert self.services.gpu is not None
+        stream = self.services.gpu.enable_clean_mic_job(
+            source_name=source_name,
+            channel_mode=channel_mode,
+            hw_gain_percent=hw_gain_percent,
+            dry_run=dry_run,
+            token=token,
+        )
+        return await self._consume(stream, on_event=on_event)
+
+    async def disable_clean_mic(
+        self,
+        *,
+        dry_run: bool = True,
+        token: CancellationToken | None = None,
+        on_event: EventCallback | None = None,
+    ) -> list[ProgressEvent]:
+        """Revert PipeWire WebRTC Clean Mic DSP via Trash and PipeWire restart."""
+        assert self.services.gpu is not None
+        stream = self.services.gpu.disable_clean_mic_job(dry_run=dry_run, token=token)
         return await self._consume(stream, on_event=on_event)
 
     async def load_power(self, *, token: CancellationToken | None = None) -> PowerStatus:

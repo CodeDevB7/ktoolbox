@@ -2083,6 +2083,71 @@ def create_main_window(controller: GuiController) -> Any:
             browser_vbox.addLayout(browser_layout)
             layout.addWidget(browser_box)
 
+            mic_box = QGroupBox(
+                self.tr("Built-in Microphone Clean DSP (PipeWire WebRTC — User-Space)")
+            )
+            mic_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            mic_vbox = QVBoxLayout(mic_box)
+            self.mic_status_label = _make_info_label(
+                self.tr(
+                    "Fixes muffled/phase-inverted laptop mics, DC offset, fan rumble, echo, "
+                    "and keyboard clicks system-wide via PipeWire WebRTC DSP (no admin password "
+                    "required; reversible via Trash). Inspecting ALSA microphones..."
+                )
+            )
+            mic_vbox.addWidget(self.mic_status_label)
+
+            mic_src_row = QHBoxLayout()
+            mic_src_row.addWidget(QLabel(self.tr("Input Mic:")))
+            self.mic_source_combo = QComboBox()
+            self.mic_source_combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.mic_source_combo.setMinimumContentsLength(22)
+            self.mic_source_combo.addItem(self.tr("Auto-detect built-in ALSA mic"), None)
+            mic_src_row.addWidget(self.mic_source_combo, 1)
+            mic_vbox.addLayout(mic_src_row)
+
+            mic_opt_row = QHBoxLayout()
+            self.mic_channel_combo = QComboBox()
+            self.mic_channel_combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.mic_channel_combo.setMinimumContentsLength(18)
+            self.mic_channel_combo.addItem(
+                self.tr("FL Only — Fix Stereo Phase Inversion (Recommended)"), "fl"
+            )
+            self.mic_channel_combo.addItem(
+                self.tr("FR Only — Right Capsule Fallback"), "fr"
+            )
+            self.mic_channel_combo.addItem(
+                self.tr("Standard Mono — Noise & Echo Cancel Only"), "auto"
+            )
+            self.mic_gain_combo = QComboBox()
+            self.mic_gain_combo.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.mic_gain_combo.setMinimumContentsLength(14)
+            self.mic_gain_combo.addItem(
+                self.tr("28% Raw HW Gain (Disable Mic Boost — Recommended)"), 28
+            )
+            self.mic_gain_combo.addItem(self.tr("50% Raw HW Gain"), 50)
+            self.mic_gain_combo.addItem(self.tr("Keep Current HW Gain"), None)
+            mic_opt_row.addWidget(self.mic_channel_combo, 1)
+            mic_opt_row.addWidget(self.mic_gain_combo, 1)
+            mic_vbox.addLayout(mic_opt_row)
+
+            mic_btn_row = QHBoxLayout()
+            self.mic_enable_btn = QPushButton(self.tr("Enable Clean Mic DSP"))
+            self.mic_enable_btn.clicked.connect(self._enable_clean_mic)
+            self.mic_disable_btn = QPushButton(self.tr("Revert to Default Mic"))
+            self.mic_disable_btn.clicked.connect(self._disable_clean_mic)
+            mic_btn_row.addWidget(self.mic_enable_btn)
+            mic_btn_row.addWidget(self.mic_disable_btn)
+            mic_btn_row.addStretch(1)
+            mic_vbox.addLayout(mic_btn_row)
+            layout.addWidget(mic_box)
+
             offload_box = QGroupBox(self.tr("Per-App GPU Offload (Wayland)"))
             offload_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
             offload_layout = QHBoxLayout(offload_box)
@@ -2264,6 +2329,38 @@ def create_main_window(controller: GuiController) -> Any:
                         b_idx = self.browser_combo.findData(first_installed)
                         if b_idx >= 0:
                             self.browser_combo.setCurrentIndex(b_idx)
+
+                mic = overview.get("mic_status")
+                if mic is not None:
+                    _set_multiline_text(
+                        self.mic_status_label,
+                        self.tr(
+                            f"Status: {mic.summary}\n"
+                            f"Current default input: {mic.default_source or 'unknown'}\n"
+                            "Uses ~/.config/pipewire/pipewire.conf.d/ (no root required; "
+                            "reversible via Trash)."
+                        ),
+                    )
+                    self.mic_source_combo.clear()
+                    self.mic_source_combo.addItem(
+                        self.tr("Auto-detect built-in ALSA mic"), None
+                    )
+                    for src in mic.available_sources:
+                        self.mic_source_combo.addItem(src.name, src.name)
+                    target_src = mic.configured_target or mic.recommended_source
+                    if target_src:
+                        s_idx = self.mic_source_combo.findData(target_src)
+                        if s_idx >= 0:
+                            self.mic_source_combo.setCurrentIndex(s_idx)
+                    ch_idx = self.mic_channel_combo.findData(mic.configured_channel)
+                    if ch_idx >= 0:
+                        self.mic_channel_combo.setCurrentIndex(ch_idx)
+                    self.mic_enable_btn.setText(
+                        self.tr("Re-apply Clean Mic DSP")
+                        if mic.active
+                        else self.tr("Enable Clean Mic DSP")
+                    )
+                    self.mic_disable_btn.setEnabled(bool(mic.config_present))
                 self._sync_gpu_media_buttons()
                 self.statusBar().showMessage(self.tr("GPU and VA-API diagnostics updated."))
 
@@ -2392,6 +2489,56 @@ def create_main_window(controller: GuiController) -> Any:
                     events,
                     self.tr(f"Per-app GPU offload updated for {desktop_id}."),
                 ),
+            )
+
+        def _enable_clean_mic(self) -> None:
+            dry_run = self._is_dry_run()
+            src_data = self.mic_source_combo.currentData()
+            source_name = str(src_data) if src_data else None
+            channel = str(self.mic_channel_combo.currentData() or "fl")
+            gain_data = self.mic_gain_combo.currentData()
+            hw_gain = int(gain_data) if isinstance(gain_data, int) else None
+            self._start_worker(
+                lambda token, emit: self.controller.enable_clean_mic(
+                    source_name=source_name,
+                    channel_mode=channel,
+                    hw_gain_percent=hw_gain,
+                    dry_run=dry_run,
+                    token=token,
+                    on_event=emit,
+                ),
+                lambda events: self._report_job_result(
+                    events,
+                    self.tr("PipeWire WebRTC Clean Mic DSP updated."),
+                    refresh_cb=self._refresh_gpu_media,
+                    show_dialog=True,
+                ),
+                status_text=self.tr(
+                    "Previewing PipeWire WebRTC Clean Mic DSP..."
+                    if dry_run
+                    else "Applying PipeWire WebRTC Clean Mic DSP and restarting PipeWire..."
+                ),
+                cancellable=dry_run,
+            )
+
+        def _disable_clean_mic(self) -> None:
+            dry_run = self._is_dry_run()
+            self._start_worker(
+                lambda token, emit: self.controller.disable_clean_mic(
+                    dry_run=dry_run, token=token, on_event=emit
+                ),
+                lambda events: self._report_job_result(
+                    events,
+                    self.tr("PipeWire Clean Mic DSP reverted to default microphone."),
+                    refresh_cb=self._refresh_gpu_media,
+                    show_dialog=True,
+                ),
+                status_text=self.tr(
+                    "Previewing PipeWire Clean Mic DSP revert..."
+                    if dry_run
+                    else "Reverting PipeWire Clean Mic DSP and restarting PipeWire..."
+                ),
+                cancellable=dry_run,
             )
 
         def _build_gaming_page(self) -> QWidget:
