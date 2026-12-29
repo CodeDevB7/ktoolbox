@@ -104,6 +104,7 @@ REPAIR_ACTION_POLKIT_MAP: dict[str, str] = {
     "waydroid-gpu-igpu": ACTION_GPU,
     "waydroid-gpu-dgpu": ACTION_GPU,
     "waydroid-gpu-software": ACTION_GPU,
+    "waydroid-grant-storage-access": ACTION_REPAIR,
     "protonvpn-killswitch-fix": ACTION_NETWORK,
     "setup-flatpak": ACTION_PACKAGES,
     "remove-snap": ACTION_PACKAGES,

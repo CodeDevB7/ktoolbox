@@ -1905,28 +1905,10 @@ def create_main_window(controller: GuiController) -> Any:
             self.cfg_browser.setChecked(cfg.enable_browser_cache_clean)
             self.cfg_backup = QCheckBox(self.tr("Auto-backup before major operations"))
             self.cfg_backup.setChecked(cfg.auto_backup_before_major_ops)
-            self.cfg_battery = QCheckBox(self.tr("Persist battery charging mode across reboots"))
-            self.cfg_battery.setChecked(cfg.persist_battery_charging_mode)
             self.cfg_dry_run = QCheckBox(
                 self.tr("Enable dry-run mode by default in CLI (GUI always starts in Dry-Run Mode)")
             )
             self.cfg_dry_run.setChecked(cfg.default_dry_run)
-
-            self.cfg_pref_profile = QComboBox()
-            self.cfg_pref_profile.addItem(self.tr("Not set (system default)"), None)
-            for prof in ("low-power", "balanced", "performance"):
-                self.cfg_pref_profile.addItem(prof, prof)
-            p_idx = self.cfg_pref_profile.findData(cfg.preferred_performance_profile)
-            if p_idx >= 0:
-                self.cfg_pref_profile.setCurrentIndex(p_idx)
-
-            self.cfg_pref_charge = QComboBox()
-            self.cfg_pref_charge.addItem(self.tr("Not set (system default)"), None)
-            for mode in ("normal", "conservation", "rapid"):
-                self.cfg_pref_charge.addItem(mode, mode)
-            c_idx = self.cfg_pref_charge.findData(cfg.preferred_charging_mode)
-            if c_idx >= 0:
-                self.cfg_pref_charge.setCurrentIndex(c_idx)
 
             self.cfg_backup_dir = QLineEdit(cfg.custom_backup_dir or "")
             self.cfg_backup_dir.setPlaceholderText(
@@ -1939,10 +1921,7 @@ def create_main_window(controller: GuiController) -> Any:
             form.addRow(self.cfg_trash)
             form.addRow(self.cfg_browser)
             form.addRow(self.cfg_backup)
-            form.addRow(self.cfg_battery)
             form.addRow(self.cfg_dry_run)
-            form.addRow(self.tr("Preferred performance profile:"), self.cfg_pref_profile)
-            form.addRow(self.tr("Preferred battery charging mode:"), self.cfg_pref_charge)
             form.addRow(self.tr("Custom backup directory:"), self.cfg_backup_dir)
             form.addRow(save_btn)
             return _wrap_scroll(page)
@@ -1955,12 +1934,12 @@ def create_main_window(controller: GuiController) -> Any:
                 trash_first_deep_clean=self.cfg_trash.isChecked(),
                 enable_browser_cache_clean=self.cfg_browser.isChecked(),
                 auto_backup_before_major_ops=self.cfg_backup.isChecked(),
-                persist_battery_charging_mode=self.cfg_battery.isChecked(),
+                persist_battery_charging_mode=current.persist_battery_charging_mode,
                 default_dry_run=self.cfg_dry_run.isChecked(),
                 audit_log_retention_limit=current.audit_log_retention_limit,
                 default_output_format=current.default_output_format,
-                preferred_charging_mode=self.cfg_pref_charge.currentData(),
-                preferred_performance_profile=self.cfg_pref_profile.currentData(),
+                preferred_charging_mode=current.preferred_charging_mode,
+                preferred_performance_profile=current.preferred_performance_profile,
                 custom_backup_dir=raw_backup_dir,
             )
             self._start_worker(
@@ -3154,10 +3133,20 @@ def create_main_window(controller: GuiController) -> Any:
             wd_mw_off.clicked.connect(lambda: self._toggle_waydroid_multi_window(False))
             wd_apk_btn = QPushButton(self.tr("Install APK..."))
             wd_apk_btn.clicked.connect(self._install_waydroid_apk)
+            wd_storage_btn = QPushButton(self.tr("Open Storage Folder"))
+            wd_storage_btn.setProperty("kubukit_allow_while_busy", True)
+            wd_storage_btn.setToolTip(
+                self.tr(
+                    "Open Waydroid Android internal storage (~/.local/share/waydroid/data/media/0) "
+                    "in Dolphin to transfer files easily"
+                )
+            )
+            wd_storage_btn.clicked.connect(self._open_waydroid_storage)
             wd_extra_row.addWidget(wd_ui_btn)
             wd_extra_row.addWidget(wd_mw_on)
             wd_extra_row.addWidget(wd_mw_off)
             wd_extra_row.addWidget(wd_apk_btn)
+            wd_extra_row.addWidget(wd_storage_btn)
             wd_extra_row.addStretch(1)
             wd_ctrl_vbox.addLayout(wd_extra_row)
             wd_layout.addWidget(wd_ctrl_box)
@@ -3594,6 +3583,94 @@ def create_main_window(controller: GuiController) -> Any:
                     events, self.tr("Waydroid APK installation processed.")
                 ),
                 status_text=self.tr(f"Installing {Path(apk_path).name} into Waydroid..."),
+            )
+
+        def _open_waydroid_storage(self) -> None:
+            info = self.controller.inspect_waydroid_storage()
+            state = info["state"]
+            storage_path = info["storage_path"]
+
+            if state == "accessible":
+                try:
+                    opened = self.controller.open_waydroid_storage()
+                    self.statusBar().showMessage(
+                        self.tr(f"Opened Waydroid storage folder: {opened}")
+                    )
+                except OSError as exc:
+                    QMessageBox.warning(self, self.tr("Open Waydroid Storage"), str(exc))
+                return
+
+            if state == "permission-denied":
+                dry_run = self._is_dry_run()
+                reply = QMessageBox.question(
+                    self,
+                    self.tr("Grant Access to Waydroid Internal Storage"),
+                    self.tr(
+                        f"Waydroid's Android internal storage ({storage_path}) is currently owned "
+                        "by Android's media user (UID 1023), so Dolphin cannot open it yet.\n\n"
+                        "Grant safe POSIX ACL access for your user (preserves Android ownership, "
+                        "no chmod 777) and open it now?"
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+
+                def _after_grant(events: list[ProgressEvent]) -> None:
+                    self._report_job_result(
+                        events,
+                        self.tr("Waydroid storage access updated."),
+                        show_dialog=True,
+                    )
+                    detail_ev = next((ev for ev in reversed(events) if ev.payload), None)
+                    payload = detail_ev.payload if detail_ev else {}
+                    if payload.get("ok") is True and not payload.get("dry_run"):
+                        try:
+                            opened = self.controller.open_waydroid_storage()
+                            self.statusBar().showMessage(
+                                self.tr(f"Opened Waydroid storage folder: {opened}")
+                            )
+                        except OSError as exc:
+                            QMessageBox.warning(self, self.tr("Open Waydroid Storage"), str(exc))
+
+                self._start_worker(
+                    lambda token, emit: self.controller.grant_waydroid_storage_access(
+                        dry_run=dry_run, token=token, on_event=emit
+                    ),
+                    _after_grant,
+                    status_text=self.tr(
+                        "Previewing Waydroid storage ACL access..."
+                        if dry_run
+                        else "Granting safe POSIX ACL access to Waydroid internal storage..."
+                    ),
+                    cancellable=dry_run,
+                )
+                return
+
+            if state == "uninitialized":
+                QMessageBox.information(
+                    self,
+                    self.tr("Waydroid Storage Not Initialized Yet"),
+                    self.tr(
+                        f"Android internal storage ({storage_path}) has not been created yet.\n\n"
+                        "Start Waydroid at least once to initialize /sdcard. "
+                        "Opening ~/.local/share/waydroid for now."
+                    ),
+                )
+                try:
+                    self.controller.open_waydroid_storage(use_fallback=True)
+                except OSError as exc:
+                    QMessageBox.warning(self, self.tr("Open Waydroid Storage"), str(exc))
+                return
+
+            QMessageBox.information(
+                self,
+                self.tr("Waydroid Storage Not Found"),
+                self.tr(
+                    "No Waydroid user folder (~/.local/share/waydroid) was found yet.\n\n"
+                    "Install, initialize, and start Waydroid at least once first."
+                ),
             )
 
         def _setup_waydroid(self) -> None:
