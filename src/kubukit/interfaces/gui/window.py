@@ -2360,7 +2360,12 @@ def create_main_window(controller: GuiController) -> Any:
                         if mic.active
                         else self.tr("Enable Clean Mic DSP")
                     )
-                    self.mic_disable_btn.setEnabled(bool(mic.config_present))
+                    self.mic_enable_btn.setEnabled(
+                        bool(mic.pactl_available and mic.available_sources)
+                    )
+                    self.mic_disable_btn.setEnabled(
+                        bool(mic.config_present or mic.node_active)
+                    )
                 self._sync_gpu_media_buttons()
                 self.statusBar().showMessage(self.tr("GPU and VA-API diagnostics updated."))
 
