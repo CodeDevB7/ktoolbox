@@ -1,0 +1,8 @@
+packaging/desktop/org.kubukit.app.desktop usr/share/applications/
+packaging/icons/org.kubukit.app.svg usr/share/icons/hicolor/scalable/apps/
+packaging/icons/org.kubukit.app.svg usr/share/pixmaps/
+packaging/dbus/org.kubukit.Daemon.conf usr/share/dbus-1/system.d/
+packaging/dbus/org.kubukit.Daemon.service usr/share/dbus-1/system-services/
+packaging/polkit/org.kubukit.daemon.policy usr/share/polkit-1/actions/
+packaging/systemd/kubukit-daemon.service lib/systemd/system/
+packaging/needrestart/99-kubukit.conf etc/needrestart/conf.d/

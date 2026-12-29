@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kubukit"
+version = "1.0.0"
+description = "Native KDE Plasma 6 System Management Suite built exclusively for Kubuntu (Wayland-first)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "GPL-3.0-or-later" }
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/CodeDevB7/kubukit"
+Repository = "https://github.com/CodeDevB7/kubukit"
+
+[project.optional-dependencies]
+cli = ["typer>=0.12.0", "rich>=13.7.0"]
+tui = ["textual>=0.80.0"]
+dbus = ["dbus-next>=0.2.3"]
+# For production on Kubuntu, prefer system Qt 6 packages (python3-pyqt6 / python3-pyside6)
+# from APT so the GUI inherits native KDE Breeze Light/Dark themes seamlessly.
+gui = ["PyQt6>=6.6.0"]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.6.0"]
+
+[project.scripts]
+kubukit = "kubukit.main:main"
+kkit = "kubukit.main:main"
+kubukit-gui = "kubukit.interfaces.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kubukit = ["data/*.json", "data/*.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

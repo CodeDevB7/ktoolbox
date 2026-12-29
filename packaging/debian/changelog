@@ -1,0 +1,120 @@
+kubukit (1.0.0-12) noble; urgency=medium
+
+  * Fix `/usr/bin/kubukit-gui` console script wrapper in local `.deb` build
+    (`kubukit.interfaces.gui.app:main`) by generating wrappers directly from
+    `pyproject.toml` `[project.scripts]` and verifying all entrypoints in CI.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 09:12:00 +0700
+
+kubukit (1.0.0-11) noble; urgency=medium
+
+  * Fix Qt 6 QScrollArea/QGroupBox vertical text clipping on GPU & Media and
+    Gaming pages, resize truncated Dashboard table columns, prevent stuck
+    "Working..." status bar messages, and add lazy first-visit status loading.
+  * Complete GUI controls & controller wiring for ZeroTier (Join/Leave/Alias/
+    Options), Waydroid (Multi-Window & Install APK), Backup (Inspect & Restore
+    Diff), Power (boot persistence toggle), Cleaner (Select All/None), and
+    Settings (preferred profile, charging mode, custom backup directory).
+  * Harden Kubuntu/Ubuntu distro safety: add server-side APT `-s` protected
+    package simulation guard blocking accidental removal of Plasma/SDDM/
+    NetworkManager/systemd/sudo/running kernel, prefer `kubuntu-restricted-extras`
+    on KDE Plasma, refresh APT cache before driver/codec installs, and raise
+    D-Bus client timeout to 900s for long installs.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 09:05:00 +0700
+
+kubukit (1.0.0-10) noble; urgency=medium
+
+  * Add dedicated Gaming tab (GUI), CLI (`kubukit gaming`), Core module, and
+    PolicyKit daemon handlers for misconfiguration-safe Kubuntu/Ubuntu Steam
+    and Lutris setup (automatic `i386` multiarch, `multiverse` checks, 64/32-bit
+    Vulkan & matching `libnvidia-gl-<series>:i386`, `steam-devices` controller
+    rules, `wine32:i386` for APT Lutris, plus optional GameMode & MangoHud).
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 08:45:00 +0700
+
+kubukit (1.0.0-9) noble; urgency=medium
+
+  * Add official Kubuntu Flatpak + KDE Discover + Flathub setup wizard and
+    guided, reversible Snap removal/restore workflow (`99-kubukit-nosnap.pref`,
+    preserving `~/snap`) in daemon, Core, CLI, and Qt 6 GUI.
+  * Update README.md with complete Linux project installation & CLI reference.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 08:35:00 +0700
+
+kubukit (1.0.0-8) noble; urgency=medium
+
+  * Add a prominent native KDE Breeze progress bar panel with live status and
+    Cancel button during package/driver installs, repairs, and scans.
+  * Support scanning and Trash-first cleaning of Firefox, Google Chrome,
+    Chromium, and Brave web caches across APT, Snap, and Flatpak installations.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 08:25:00 +0700
+
+kubukit (1.0.0-7) noble; urgency=medium
+
+  * Fix Global Private DNS failure caused by daemon UMask=0027 creating
+    `/etc/systemd/resolved.conf.d` with mode 0750 (unreadable by
+    `systemd-resolve` and non-root GUI): explicitly chmod 0755/0644 on write
+    and self-heal existing permissions during package configure.
+  * Show live `systemd-resolved` Global DNS & DNSOverTLS status in DNS inspector.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 00:18:00 +0700
+
+kubukit (1.0.0-6) noble; urgency=medium
+
+  * Separate System Multimedia Codecs (`ubuntu-restricted-extras`) into its own
+    dedicated section on the GPU & Media GUI page (distinct from Intel/NVIDIA
+    VA-API hardware video acceleration) and wrap the page in a native QScrollArea.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 00:14:00 +0700
+
+kubukit (1.0.0-5) noble; urgency=medium
+
+  * Display active Intel GPU kernel driver, active VA-API driver version from
+    `vainfo`, installed Intel VA-API packages (with INSTALLED/NOT INSTALLED
+    recommendation status), NVIDIA VA-API, and Ubuntu Codecs status in GUI & CLI.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 00:10:00 +0700
+
+kubukit (1.0.0-4) noble; urgency=medium
+
+  * Add read-only browser GPU/VA-API acceleration status inspection for Firefox
+    (APT/Snap/Flatpak), Google Chrome, Chromium, and Brave in CLI and GUI.
+  * Support Snap Firefox profile discovery (`~/snap/firefox/common/.mozilla/firefox`)
+    and `/var/lib/snapd/desktop/applications` for browser and GPU offload tools.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sun, 27 Dec 2026 00:05:00 +0700
+
+kubukit (1.0.0-3) noble; urgency=medium
+
+  * Expose Media/Intel VA-API preset installer, OBS Studio (APT/Flatpak/VAAPI)
+    diagnostics, user group checks, and Wayland Per-App GPU Offload controls
+    on the GPU & Media GUI page.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sat, 26 Dec 2026 23:56:00 +0700
+
+kubukit (1.0.0-2) noble; urgency=medium
+
+  * Fix System Doctor non-root APT check false positive using `apt-get -s check`.
+  * Fix Flatpak unused runtime detection by replacing invalid `--dry-run` with
+    read-only metadata and pin inspection, and isolate per-backend Cleaner errors.
+  * Fix `lspci -nnk` GPU driver parsing and display active NVIDIA driver version
+    and installed package on GPU & Media page and CLI.
+  * Fix PyQt6 `QThread` SIGABRT crash on worker completion/error, require
+    `python3-dbus-next` in Debian dependencies, and improve Lenovo Power UI.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sat, 26 Dec 2026 23:48:00 +0700
+
+kubukit (1.0.0-1) noble; urgency=medium
+
+  * Initial KubuKit 1.0.0 release package for Kubuntu/Ubuntu:
+    - Single async Core with XDG config validation and JSONL audit log.
+    - PolicyKit-protected privileged D-Bus daemon (org.kubukit.Daemon).
+    - Unified App Manager (APT, Flatpak, Snap, AppImage) and Safe Deep-Clean.
+    - 3-stage Safe Cleaner, System Doctor, and JSON Backup/Restore.
+    - CLI, Textual TUI, and native KDE Breeze Qt 6 GUI.
+    - GPU Driver Switcher, Media/Browser VA-API, and Lenovo Power controls.
+    - Global Private DNS (DoT), Waydroid, ZeroTier, and Proton VPN helpers.
+
+ -- CodeDevB7 <CodeDevB7@users.noreply.github.com>  Sat, 26 Dec 2026 15:20:00 +0700

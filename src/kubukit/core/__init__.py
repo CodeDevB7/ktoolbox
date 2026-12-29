@@ -1,0 +1,56 @@
+"""Core engine, events, configuration, audit log, and D-Bus client."""
+
+from kubukit.core.audit import AuditEntry, AuditLogger
+from kubukit.core.config import (
+    CURRENT_SCHEMA_VERSION,
+    ConfigError,
+    ConfigFormat,
+    ConfigFormatError,
+    ConfigManager,
+    ConfigParseError,
+    ConfigValidationError,
+    KubuKitConfig,
+    OutputFormat,
+    XDGPaths,
+    detect_config_format,
+    get_config_path,
+    get_xdg_paths,
+    load_config,
+    parse_config,
+    resolve_config_path,
+    save_config,
+    serialize_config,
+    validate_config,
+    validate_config_data,
+)
+from kubukit.core.engine import KubuKitEngine
+from kubukit.core.events import CancellationToken, JobStatus, ProgressEvent
+
+__all__ = [
+    "CURRENT_SCHEMA_VERSION",
+    "AuditEntry",
+    "AuditLogger",
+    "CancellationToken",
+    "ConfigError",
+    "ConfigFormat",
+    "ConfigFormatError",
+    "ConfigManager",
+    "ConfigParseError",
+    "ConfigValidationError",
+    "JobStatus",
+    "KubuKitConfig",
+    "KubuKitEngine",
+    "OutputFormat",
+    "ProgressEvent",
+    "XDGPaths",
+    "detect_config_format",
+    "get_config_path",
+    "get_xdg_paths",
+    "load_config",
+    "parse_config",
+    "resolve_config_path",
+    "save_config",
+    "serialize_config",
+    "validate_config",
+    "validate_config_data",
+]

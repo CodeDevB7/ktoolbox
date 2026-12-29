@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=KubuKit
+GenericName=System Management Suite
+Comment=Manage apps, clean safely, configure GPU/media acceleration, laptop power, and network tools on Kubuntu
+Exec=kubukit-gui
+Icon=org.kubukit.app
+Terminal=false
+Categories=System;Settings;Qt;KDE;
+Keywords=kubukit;kubuntu;cleaner;uninstall;gpu;nvidia;vaapi;lenovo;battery;waydroid;zerotier;dns;toolkit;
+StartupNotify=true
