@@ -563,7 +563,6 @@ def create_main_window(controller: GuiController) -> Any:
                 "power": self._refresh_power,
                 "integrations": self._refresh_current_integ_tab,
                 "backup": self._detect_snapshots,
-                "settings": self._refresh_settings_snapshot_gate,
             }
             loader = auto_loaders.get(page_id)
             if loader is not None:
@@ -1682,7 +1681,7 @@ def create_main_window(controller: GuiController) -> Any:
             snap_launch_row = QHBoxLayout()
             self.open_timeshift_btn = QPushButton(self.tr("Open Timeshift"))
             self.open_timeshift_btn.setProperty("kubukit_allow_while_busy", True)
-            self.open_timeshift_btn.clicked.connect(lambda: self._open_kde_tool("timeshift"))
+            self.open_timeshift_btn.clicked.connect(self._open_timeshift_with_space_guard)
             self.open_btrfs_assistant_btn = QPushButton(self.tr("Open Btrfs Assistant"))
             self.open_btrfs_assistant_btn.setProperty("kubukit_allow_while_busy", True)
             self.open_btrfs_assistant_btn.clicked.connect(
@@ -1746,6 +1745,17 @@ def create_main_window(controller: GuiController) -> Any:
                     if readiness.tips
                     else ""
                 )
+                ts_target_line = ""
+                if readiness.timeshift_configured:
+                    if readiness.timeshift_target_mount and readiness.timeshift_target_free_bytes is not None:
+                        free_gib = readiness.timeshift_target_free_bytes / (1024**3)
+                        space_tag = "OK" if readiness.timeshift_rsync_space_safe else "LOW SPACE WARNING"
+                        ts_target_line = (
+                            f"\nTimeshift target: {readiness.timeshift_target_mount} "
+                            f"({free_gib:.1f} GiB free — {space_tag})"
+                        )
+                    elif readiness.timeshift_target_mount is None:
+                        ts_target_line = "\nTimeshift target: configured drive not mounted"
                 _set_multiline_text(
                     self.snapshot_status_label,
                     self.tr(
@@ -1753,6 +1763,7 @@ def create_main_window(controller: GuiController) -> Any:
                         f"Timeshift: {'INSTALLED' if readiness.timeshift_installed else 'not installed'} | "
                         f"Snapper: {'INSTALLED' if readiness.snapper_installed else 'not installed'} | "
                         f"Btrfs Assistant: {'INSTALLED' if readiness.btrfs_assistant_installed else 'not installed'}"
+                        f"{ts_target_line}"
                         f"{warnings_block}"
                         f"{tips_block}"
                     ),
@@ -1772,6 +1783,34 @@ def create_main_window(controller: GuiController) -> Any:
                 _done,
                 status_text=self.tr("Inspecting filesystem and Timeshift/Snapper readiness..."),
             )
+
+        def _open_timeshift_with_space_guard(self) -> None:
+            r = self._latest_snapshot_readiness
+            if r is not None and not r.timeshift_rsync_space_safe:
+                free_bytes = (
+                    r.timeshift_target_free_bytes
+                    if r.timeshift_target_free_bytes is not None
+                    else r.root_free_bytes
+                )
+                target = r.timeshift_target_mount or "/"
+                free_str = f"{free_bytes / (1024**3):.1f} GiB" if free_bytes is not None else "low"
+                reply = QMessageBox.warning(
+                    self,
+                    self.tr("Low Disk Space Warning — Timeshift RSYNC"),
+                    self.tr(
+                        f"Your Timeshift RSYNC target ({target}) currently has only {free_str} "
+                        "free (< 30 GiB / 20%).\n\n"
+                        "Creating a Timeshift RSYNC snapshot on a low-space ext4 root partition "
+                        "can fill '/' to 0 B and prevent Kubuntu from booting.\n\n"
+                        "Recommended: select an external ext4 drive in Timeshift Settings or "
+                        "free up disk space first. Open Timeshift anyway?"
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+            self._open_kde_tool("timeshift")
 
         def _install_snapshot_tool(self) -> None:
             tool = str(self.snapshot_tool_combo.currentData())
@@ -1904,16 +1943,6 @@ def create_main_window(controller: GuiController) -> Any:
             self.cfg_trash.setChecked(cfg.trash_first_deep_clean)
             self.cfg_browser = QCheckBox(self.tr("Include browser caches by default"))
             self.cfg_browser.setChecked(cfg.enable_browser_cache_clean)
-            self.cfg_backup = QCheckBox(
-                self.tr("Auto-backup before major operations (requires configured Timeshift or Snapper)")
-            )
-            self.cfg_backup.setChecked(False)
-            self.cfg_backup.setEnabled(False)
-            self.cfg_backup_hint = _make_info_label(
-                self.tr(
-                    "Checking whether Timeshift or Snapper is fully configured on this host..."
-                )
-            )
             self.cfg_dry_run = QCheckBox(
                 self.tr("Enable dry-run mode by default in CLI (GUI always starts in Dry-Run Mode)")
             )
@@ -1929,61 +1958,19 @@ def create_main_window(controller: GuiController) -> Any:
 
             form.addRow(self.cfg_trash)
             form.addRow(self.cfg_browser)
-            form.addRow(self.cfg_backup)
-            form.addRow(self.cfg_backup_hint)
             form.addRow(self.cfg_dry_run)
             form.addRow(self.tr("Custom backup directory:"), self.cfg_backup_dir)
             form.addRow(save_btn)
             return _wrap_scroll(page)
 
-        def _refresh_settings_snapshot_gate(self) -> None:
-            def _done(readiness: Any) -> None:
-                cfg = self.controller.get_config()
-                if readiness.any_snapshot_configured:
-                    tools = [
-                        name
-                        for name, ok in (
-                            ("Timeshift", readiness.timeshift_configured),
-                            ("Snapper", readiness.snapper_configured),
-                        )
-                        if ok
-                    ]
-                    self.cfg_backup.setEnabled(True)
-                    self.cfg_backup.setChecked(bool(cfg.auto_backup_before_major_ops))
-                    _set_multiline_text(
-                        self.cfg_backup_hint,
-                        self.tr(
-                            f"Configured snapshot tool detected ({', '.join(tools)}) — "
-                            "optional (default OFF)."
-                        ),
-                    )
-                else:
-                    self.cfg_backup.setChecked(False)
-                    self.cfg_backup.setEnabled(False)
-                    _set_multiline_text(
-                        self.cfg_backup_hint,
-                        self.tr(
-                            "Disabled until Timeshift (/etc/timeshift/timeshift.json with a "
-                            "configured backup device) or Snapper (/etc/snapper/configs/root) "
-                            "is fully configured on this host."
-                        ),
-                    )
-
-            self._start_worker(
-                lambda token, _emit: self.controller.load_snapshot_readiness(token=token),
-                _done,
-                status_text=self.tr("Checking snapshot tool configuration..."),
-            )
-
         def _save_settings(self) -> None:
             current = self.controller.get_config()
             raw_backup_dir = self.cfg_backup_dir.text().strip() or None
-            auto_backup_allowed = self.cfg_backup.isEnabled() and self.cfg_backup.isChecked()
             updated = KubuKitConfig(
                 schema_version=current.schema_version,
                 trash_first_deep_clean=self.cfg_trash.isChecked(),
                 enable_browser_cache_clean=self.cfg_browser.isChecked(),
-                auto_backup_before_major_ops=auto_backup_allowed,
+                auto_backup_before_major_ops=False,
                 persist_battery_charging_mode=current.persist_battery_charging_mode,
                 default_dry_run=self.cfg_dry_run.isChecked(),
                 audit_log_retention_limit=current.audit_log_retention_limit,
