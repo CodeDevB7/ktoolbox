@@ -563,6 +563,7 @@ def create_main_window(controller: GuiController) -> Any:
                 "power": self._refresh_power,
                 "integrations": self._refresh_current_integ_tab,
                 "backup": self._detect_snapshots,
+                "settings": self._refresh_settings_snapshot_gate,
             }
             loader = auto_loaders.get(page_id)
             if loader is not None:
@@ -1903,8 +1904,16 @@ def create_main_window(controller: GuiController) -> Any:
             self.cfg_trash.setChecked(cfg.trash_first_deep_clean)
             self.cfg_browser = QCheckBox(self.tr("Include browser caches by default"))
             self.cfg_browser.setChecked(cfg.enable_browser_cache_clean)
-            self.cfg_backup = QCheckBox(self.tr("Auto-backup before major operations"))
-            self.cfg_backup.setChecked(cfg.auto_backup_before_major_ops)
+            self.cfg_backup = QCheckBox(
+                self.tr("Auto-backup before major operations (requires configured Timeshift or Snapper)")
+            )
+            self.cfg_backup.setChecked(False)
+            self.cfg_backup.setEnabled(False)
+            self.cfg_backup_hint = _make_info_label(
+                self.tr(
+                    "Checking whether Timeshift or Snapper is fully configured on this host..."
+                )
+            )
             self.cfg_dry_run = QCheckBox(
                 self.tr("Enable dry-run mode by default in CLI (GUI always starts in Dry-Run Mode)")
             )
@@ -1921,19 +1930,60 @@ def create_main_window(controller: GuiController) -> Any:
             form.addRow(self.cfg_trash)
             form.addRow(self.cfg_browser)
             form.addRow(self.cfg_backup)
+            form.addRow(self.cfg_backup_hint)
             form.addRow(self.cfg_dry_run)
             form.addRow(self.tr("Custom backup directory:"), self.cfg_backup_dir)
             form.addRow(save_btn)
             return _wrap_scroll(page)
 
+        def _refresh_settings_snapshot_gate(self) -> None:
+            def _done(readiness: Any) -> None:
+                cfg = self.controller.get_config()
+                if readiness.any_snapshot_configured:
+                    tools = [
+                        name
+                        for name, ok in (
+                            ("Timeshift", readiness.timeshift_configured),
+                            ("Snapper", readiness.snapper_configured),
+                        )
+                        if ok
+                    ]
+                    self.cfg_backup.setEnabled(True)
+                    self.cfg_backup.setChecked(bool(cfg.auto_backup_before_major_ops))
+                    _set_multiline_text(
+                        self.cfg_backup_hint,
+                        self.tr(
+                            f"Configured snapshot tool detected ({', '.join(tools)}) — "
+                            "optional (default OFF)."
+                        ),
+                    )
+                else:
+                    self.cfg_backup.setChecked(False)
+                    self.cfg_backup.setEnabled(False)
+                    _set_multiline_text(
+                        self.cfg_backup_hint,
+                        self.tr(
+                            "Disabled until Timeshift (/etc/timeshift/timeshift.json with a "
+                            "configured backup device) or Snapper (/etc/snapper/configs/root) "
+                            "is fully configured on this host."
+                        ),
+                    )
+
+            self._start_worker(
+                lambda token, _emit: self.controller.load_snapshot_readiness(token=token),
+                _done,
+                status_text=self.tr("Checking snapshot tool configuration..."),
+            )
+
         def _save_settings(self) -> None:
             current = self.controller.get_config()
             raw_backup_dir = self.cfg_backup_dir.text().strip() or None
+            auto_backup_allowed = self.cfg_backup.isEnabled() and self.cfg_backup.isChecked()
             updated = KubuKitConfig(
                 schema_version=current.schema_version,
                 trash_first_deep_clean=self.cfg_trash.isChecked(),
                 enable_browser_cache_clean=self.cfg_browser.isChecked(),
-                auto_backup_before_major_ops=self.cfg_backup.isChecked(),
+                auto_backup_before_major_ops=auto_backup_allowed,
                 persist_battery_charging_mode=current.persist_battery_charging_mode,
                 default_dry_run=self.cfg_dry_run.isChecked(),
                 audit_log_retention_limit=current.audit_log_retention_limit,
