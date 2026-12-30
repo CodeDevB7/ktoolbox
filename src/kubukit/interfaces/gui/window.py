@@ -14,6 +14,13 @@ from typing import Any
 
 from kubukit.core.config import KubuKitConfig
 from kubukit.core.events import CancellationToken, ProgressEvent
+from kubukit.core.updater import (
+    GITHUB_ISSUES_URL,
+    GITHUB_RELEASES_PAGE_URL,
+    GITHUB_REPO_URL,
+    lts_version_for_major,
+    parse_semver,
+)
 from kubukit.interfaces.cli.commands import format_bytes
 from kubukit.interfaces.gui.controller import (
     SIDEBAR_PAGES,
@@ -380,6 +387,8 @@ def create_main_window(controller: GuiController) -> Any:
             self._latest_gpu_overview: dict[str, Any] | None = None
             self._latest_gaming_status: Any = None
             self._latest_vm_status: Any = None
+            self._latest_update_result: Any = None
+            self._bg_update_worker: AsyncJobWorker | None = None
             self.setWindowTitle(self.tr("KubuKit — System Management Suite"))
             self.setWindowIcon(load_app_icon())
             self.resize(1080, 740)
@@ -436,6 +445,7 @@ def create_main_window(controller: GuiController) -> Any:
             self.stack.addWidget(self._build_integrations_page())
             self.stack.addWidget(self._build_backup_page())
             self.stack.addWidget(self._build_settings_page())
+            self.stack.addWidget(self._build_updates_page())
 
             self.sidebar.currentRowChanged.connect(self._on_sidebar_changed)
             self.sidebar.setCurrentRow(0)
@@ -470,10 +480,22 @@ def create_main_window(controller: GuiController) -> Any:
             self.status_bar_progress.setMaximumWidth(180)
             self.status_bar_progress.setVisible(False)
             self.statusBar().addPermanentWidget(self.status_bar_progress)
+
+            installed_ver = self.controller.get_installed_version()
+            self.status_version_btn = QPushButton(self.tr(f"v{installed_ver}"))
+            self.status_version_btn.setFlat(True)
+            self.status_version_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.status_version_btn.setToolTip(
+                self.tr("KubuKit version — click to open Updates & About")
+            )
+            self.status_version_btn.clicked.connect(self._open_updates_tab)
+            self.statusBar().addPermanentWidget(self.status_version_btn)
+
             self.statusBar().showMessage(
                 self.tr("Ready — Dry-Run Mode ON (uncheck bottom-left to apply changes)")
             )
             QTimer.singleShot(0, self._maybe_initial_load)
+            QTimer.singleShot(1500, self._start_silent_startup_update_check)
 
         def _is_dry_run(self) -> bool:
             """Return True when the global sidebar Dry-Run safety switch is enabled."""
@@ -563,6 +585,7 @@ def create_main_window(controller: GuiController) -> Any:
                 "power": self._refresh_power,
                 "integrations": self._refresh_current_integ_tab,
                 "backup": self._detect_snapshots,
+                "updates": self._refresh_updates_page,
             }
             loader = auto_loaders.get(page_id)
             if loader is not None:
@@ -572,6 +595,9 @@ def create_main_window(controller: GuiController) -> Any:
         def closeEvent(self, event: Any) -> None:
             self._closing = True
             self._queued_auto_refresh = None
+            if self._bg_update_worker is not None and self._bg_update_worker.isRunning():
+                self._bg_update_worker.cancel()
+                self._bg_update_worker.wait(1500)
             for worker in list(self._workers):
                 if worker.isRunning():
                     worker.cancel()
@@ -1973,6 +1999,7 @@ def create_main_window(controller: GuiController) -> Any:
                 auto_backup_before_major_ops=False,
                 persist_battery_charging_mode=current.persist_battery_charging_mode,
                 default_dry_run=self.cfg_dry_run.isChecked(),
+                auto_check_updates=current.auto_check_updates,
                 audit_log_retention_limit=current.audit_log_retention_limit,
                 default_output_format=current.default_output_format,
                 preferred_charging_mode=current.preferred_charging_mode,
@@ -1986,6 +2013,240 @@ def create_main_window(controller: GuiController) -> Any:
                 lambda _events: self.statusBar().showMessage(self.tr("Settings saved.")),
                 status_text=self.tr("Saving configuration..."),
             )
+
+        def _build_updates_page(self) -> QWidget:
+            page = QWidget()
+            layout = QVBoxLayout(page)
+
+            installed_ver = self.controller.get_installed_version()
+            parsed = parse_semver(installed_ver) or (1, 0, 0)
+            target_lts = lts_version_for_major(parsed[0])
+
+            upd_box = QGroupBox(self.tr("App Version && GitHub Updates"))
+            upd_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            upd_vbox = QVBoxLayout(upd_box)
+            self.updates_status_label = _make_info_label(
+                self.tr(
+                    f"Installed version: v{installed_ver} "
+                    f"(Kubuntu {target_lts} LTS series — v{parsed[0]}.x.x)\n"
+                    "Status: Not checked yet.\n"
+                    "Read-only GitHub Releases check (zero telemetry, cached 24h, silent offline)."
+                )
+            )
+            upd_vbox.addWidget(self.updates_status_label)
+
+            self.updates_auto_check = QCheckBox(
+                self.tr("Automatically check GitHub Releases for updates on startup (once per 24h)")
+            )
+            self.updates_auto_check.setChecked(self.controller.get_config().auto_check_updates)
+            self.updates_auto_check.toggled.connect(self._on_auto_check_updates_toggled)
+            upd_vbox.addWidget(self.updates_auto_check)
+
+            upd_btn_row = QHBoxLayout()
+            self.updates_check_btn = QPushButton(self.tr("Check for Updates Now"))
+            self.updates_check_btn.clicked.connect(lambda: self._check_updates_interactive(force=True))
+            self.updates_open_release_btn = QPushButton(self.tr("Open Release Page"))
+            self.updates_open_release_btn.setProperty("kubukit_allow_while_busy", True)
+            self.updates_open_release_btn.clicked.connect(self._open_latest_release_url)
+            self.updates_copy_apt_btn = QPushButton(self.tr("Copy APT Install Command"))
+            self.updates_copy_apt_btn.setProperty("kubukit_allow_while_busy", True)
+            self.updates_copy_apt_btn.clicked.connect(self._copy_update_apt_command)
+            upd_btn_row.addWidget(self.updates_check_btn)
+            upd_btn_row.addWidget(self.updates_open_release_btn)
+            upd_btn_row.addWidget(self.updates_copy_apt_btn)
+            upd_btn_row.addStretch(1)
+            upd_vbox.addLayout(upd_btn_row)
+            layout.addWidget(upd_box)
+
+            notes_box = QGroupBox(self.tr("Latest Release Notes"))
+            notes_vbox = QVBoxLayout(notes_box)
+            self.updates_notes_view = QPlainTextEdit()
+            self.updates_notes_view.setReadOnly(True)
+            self.updates_notes_view.setMinimumHeight(160)
+            self.updates_notes_view.setPlainText(
+                self.tr(
+                    "Click 'Check for Updates Now' to fetch the latest release notes "
+                    "for your Kubuntu LTS series from GitHub."
+                )
+            )
+            notes_vbox.addWidget(self.updates_notes_view)
+            layout.addWidget(notes_box, 1)
+
+            about_box = QGroupBox(self.tr("About KubuKit"))
+            about_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            about_vbox = QVBoxLayout(about_box)
+            about_label = _make_info_label(
+                self.tr(
+                    f"KubuKit v{installed_ver} — Native KDE Plasma 6 System Management Suite "
+                    f"for Kubuntu {target_lts} LTS (Wayland-first).\n"
+                    "Release series align with Kubuntu LTS generations (v1.x.x -> 26.04 LTS, "
+                    "v2.x.x -> 28.04 LTS). Updates are never installed automatically without "
+                    "your approval.\n"
+                    "License: GNU General Public License v3.0 or later (GPL-3.0-or-later)."
+                )
+            )
+            about_vbox.addWidget(about_label)
+            links_row = QHBoxLayout()
+            for label, url in (
+                ("GitHub Repository", GITHUB_REPO_URL),
+                ("All Releases", GITHUB_RELEASES_PAGE_URL),
+                ("Report a Bug", GITHUB_ISSUES_URL),
+            ):
+                link_btn = QPushButton(self.tr(label))
+                link_btn.setProperty("kubukit_allow_while_busy", True)
+                link_btn.clicked.connect(lambda _checked=False, target=url: self._open_github_link(target))
+                links_row.addWidget(link_btn)
+            links_row.addStretch(1)
+            about_vbox.addLayout(links_row)
+            layout.addWidget(about_box)
+
+            return _wrap_scroll(page)
+
+        def _open_updates_tab(self) -> None:
+            for idx, item in enumerate(SIDEBAR_PAGES):
+                if item.id == "updates":
+                    self.sidebar.setCurrentRow(idx)
+                    return
+
+        def _apply_update_result(self, res: Any) -> None:
+            self._latest_update_result = res
+            if res.update_available and res.latest_version:
+                self.status_version_btn.setText(self.tr(f"Update available: v{res.latest_version}"))
+                self.status_version_btn.setToolTip(
+                    self.tr(
+                        f"KubuKit v{res.latest_version} is available (installed: v{res.current_version}). "
+                        "Click to open Updates & About."
+                    )
+                )
+            else:
+                self.status_version_btn.setText(self.tr(f"v{res.current_version}"))
+                self.status_version_btn.setToolTip(
+                    self.tr(f"{res.summary} Click to open Updates & About.")
+                )
+
+            lines = [
+                (
+                    f"Installed version: v{res.current_version} "
+                    f"(Kubuntu {res.target_lts} LTS series — v{res.current_major}.x.x)"
+                ),
+                f"Status: {res.summary}",
+            ]
+            if res.checked_at:
+                cache_note = " (from 24h local cache)" if res.from_cache else " (live GitHub check)"
+                lines.append(f"Last checked: {res.checked_at}{cache_note}")
+            if res.update_available:
+                lines.append(f"Install after download: {res.apt_install_command}")
+            if res.next_major_version and res.next_major_lts:
+                lines.append(
+                    f"Note: v{res.next_major_version} for Kubuntu {res.next_major_lts} LTS "
+                    "is also published on GitHub Releases."
+                )
+            _set_multiline_text(self.updates_status_label, "\n".join(lines))
+
+            if res.release_notes or res.release_title:
+                header = res.release_title or f"KubuKit v{res.latest_version or res.current_version}"
+                pub = f"Published: {res.published_at}\n" if res.published_at else ""
+                body = res.release_notes or self.tr("No release notes provided for this tag.")
+                self.updates_notes_view.setPlainText(f"{header}\n{pub}\n{body}")
+            elif res.status == "offline":
+                self.updates_notes_view.setPlainText(
+                    self.tr(
+                        "Unable to reach GitHub Releases right now (offline or rate-limited).\n"
+                        "You can retry anytime by clicking 'Check for Updates Now'."
+                    )
+                )
+
+        def _start_silent_startup_update_check(self) -> None:
+            if self._closing or not self.isVisible():
+                return
+            if not self.controller.get_config().auto_check_updates:
+                return
+            if self._bg_update_worker is not None and self._bg_update_worker.isRunning():
+                return
+
+            bg_worker = AsyncJobWorker(
+                lambda token, _emit: self.controller.check_app_updates(
+                    force=False, allow_network=True, token=token
+                ),
+                parent=self,
+            )
+            self._bg_update_worker = bg_worker
+
+            def _on_bg_done() -> None:
+                res = bg_worker.result_value
+                bg_worker.deleteLater()
+                if self._bg_update_worker is bg_worker:
+                    self._bg_update_worker = None
+                if self._closing or res is None:
+                    return
+                self._apply_update_result(res)
+
+            bg_worker.finished.connect(_on_bg_done)
+            bg_worker.start()
+
+        def _refresh_updates_page(self) -> None:
+            allow_net = self.controller.get_config().auto_check_updates
+            if self._latest_update_result is not None and self._latest_update_result.status != "not_checked":
+                self._apply_update_result(self._latest_update_result)
+                return
+            self._check_updates_interactive(force=False, allow_network=allow_net)
+
+        def _check_updates_interactive(
+            self,
+            *,
+            force: bool = True,
+            allow_network: bool = True,
+        ) -> None:
+            def _done(res: Any) -> None:
+                self._apply_update_result(res)
+                self.statusBar().showMessage(res.summary)
+
+            self._start_worker(
+                lambda token, _emit: self.controller.check_app_updates(
+                    force=force, allow_network=allow_network, token=token
+                ),
+                _done,
+                status_text=self.tr("Checking GitHub Releases for KubuKit updates..."),
+            )
+
+        def _on_auto_check_updates_toggled(self, enabled: bool) -> None:
+            self._start_worker(
+                lambda token, _emit: self.controller.set_auto_check_updates(enabled, token=token),
+                lambda _path: self.statusBar().showMessage(
+                    self.tr(
+                        "Automatic GitHub update check enabled (once per 24h)."
+                        if enabled
+                        else "Automatic GitHub update check disabled."
+                    )
+                ),
+                status_text=self.tr("Saving update preference..."),
+            )
+
+        def _open_github_link(self, url: str) -> None:
+            try:
+                opened = self.controller.open_external_url(url)
+                self.statusBar().showMessage(self.tr(f"Opened {opened}"))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, self.tr("Open Link"), str(exc))
+
+        def _open_latest_release_url(self) -> None:
+            url = (
+                self._latest_update_result.release_url
+                if self._latest_update_result is not None
+                else GITHUB_RELEASES_PAGE_URL
+            )
+            self._open_github_link(url)
+
+        def _copy_update_apt_command(self) -> None:
+            cmd = (
+                self._latest_update_result.apt_install_command
+                if self._latest_update_result is not None
+                else f"sudo apt install ./kubukit_{self.controller.get_installed_version()}-1_all.deb"
+            )
+            clipboard = QApplication.clipboard()
+            if clipboard is not None:
+                clipboard.setText(cmd)
+            self.statusBar().showMessage(self.tr(f"Copied: {cmd}"))
 
         def _build_gpu_media_page(self) -> QWidget:
             page = QWidget()

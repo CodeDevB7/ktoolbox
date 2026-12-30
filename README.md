@@ -52,6 +52,8 @@ KubuKit brings those everyday essentials together in one native KDE Breeze app, 
 - **System Doctor, Dual-Boot Wellness & Lightweight Backup**
   - Read-only diagnostics (`dpkg --audit`, non-root `apt-get -s check`, `/proc/locks` lock detection, `/` & `/boot` disk space, GPU, VA-API, **Wi-Fi dual-boot driver/rfkill health**, **NVIDIA sleep/resume services**, and **dual-boot clock sync**) with 1-click recovery actions (**Reset/Reload Wi-Fi**, non-root **Restart Audio PipeWire**, **Restart Bluetooth**, and **Enable NVIDIA Sleep Services**).
   - Metadata-only JSON app/dotfile backup & dry-run restore, root filesystem (`ext4`/Btrfs) readiness detection, 1-click **Timeshift** (`ext4` RSYNC / Btrfs `@`) and **Snapper + Btrfs Assistant** installation, native snapshot-app launchers, and low-free-space (`< 30 GiB`) RSYNC warnings.
+- **Updates & About (LTS-Aligned GitHub Release Checker)**
+  - Dedicated **Updates & About** tab plus a live bottom-right version indicator (`v1.x.x` / `Update available`) that checks GitHub Releases politely (read-only, zero telemetry, cached 24h, silent offline, toggleable on startup) strictly within your matching Kubuntu LTS major series, with release notes, 1-click release page launcher, and APT install command copy.
 
 ---
 
@@ -160,6 +162,7 @@ kubukit --help       # Full CLI help (alias: kkit)
 | | `kubukit backup install-snapshot <timeshift\|snapper> [--dry-run]` | Install Timeshift (`ext4` RSYNC / Btrfs `@`) or Snapper + Btrfs Assistant (Btrfs only) |
 | | `kubukit backup export [--output FILE]` | Export installed app list & dotfile metadata to JSON |
 | | `kubukit backup inspect <FILE>` | Inspect an exported KubuKit backup bundle |
+| **Updates** | `kubukit update [--force] [--json]` | Check GitHub Releases for updates in the current Kubuntu LTS series (24h cached, read-only) |
 
 ---
 
@@ -170,7 +173,7 @@ kubukit --help       # Full CLI help (alias: kkit)
 - **Background Upgrade Resilience:** Daemon APT transactions use `-o DPkg::Lock::Timeout=120`, `NEEDRESTART_SUSPEND=1`, and `/etc/needrestart/conf.d/99-kubukit.conf` so concurrent `unattended-upgrades` or `needrestart` hooks never interrupt active operations.
 - **Trash-first & Reversible:** User-space cleanup always moves files to Trash (`gio trash --`), browser/desktop overrides create automatic backups before modifying `~/.local/share/applications/` or `user.js`, DNS uses a single drop-in (`/etc/systemd/resolved.conf.d/99-kubukit-dns.conf`), and Snap removal is reversible via `99-kubukit-nosnap.pref` while preserving `~/snap`.
 - **Native KDE Breeze UI:** The Qt 6 GUI uses zero hardcoded stylesheets so KDE Breeze Light/Dark themes and Plasma 6 Wayland integration work natively, with automatic live status refresh whenever you switch sidebar pages or sub-tabs.
-- **Verified End-to-End:** Backed by **155 automated unit tests** (`pytest` + `ruff`) and a reusable 13-step Kubuntu 26.04 LTS KVM E2E self-test suite ([scripts/vm_self_test.py](scripts/vm_self_test.py)).
+- **Verified End-to-End:** Backed by **157 automated unit tests** (`pytest` + `ruff`) and a reusable 13-step Kubuntu 26.04 LTS KVM E2E self-test suite ([scripts/vm_self_test.py](scripts/vm_self_test.py)).
 
 ## Project Documentation
 - [AGENTS.md](AGENTS.md) — Architecture boundaries, English-only app standard, and security guardrails.

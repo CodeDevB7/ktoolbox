@@ -25,9 +25,27 @@ from kubukit.core.config import (
 )
 from kubukit.core.engine import KubuKitEngine
 from kubukit.core.events import CancellationToken, JobStatus, ProgressEvent
+from kubukit.core.updater import (
+    GITHUB_ISSUES_URL,
+    GITHUB_RELEASES_API_URL,
+    GITHUB_RELEASES_PAGE_URL,
+    GITHUB_REPO,
+    GITHUB_REPO_URL,
+    UpdateChecker,
+    UpdateCheckResult,
+    get_installed_version,
+    lts_version_for_major,
+    parse_semver,
+    validate_github_url,
+)
 
 __all__ = [
     "CURRENT_SCHEMA_VERSION",
+    "GITHUB_ISSUES_URL",
+    "GITHUB_RELEASES_API_URL",
+    "GITHUB_RELEASES_PAGE_URL",
+    "GITHUB_REPO",
+    "GITHUB_REPO_URL",
     "AuditEntry",
     "AuditLogger",
     "CancellationToken",
@@ -42,15 +60,21 @@ __all__ = [
     "KubuKitEngine",
     "OutputFormat",
     "ProgressEvent",
+    "UpdateCheckResult",
+    "UpdateChecker",
     "XDGPaths",
     "detect_config_format",
     "get_config_path",
+    "get_installed_version",
     "get_xdg_paths",
     "load_config",
+    "lts_version_for_major",
     "parse_config",
+    "parse_semver",
     "resolve_config_path",
     "save_config",
     "serialize_config",
     "validate_config",
     "validate_config_data",
+    "validate_github_url",
 ]
