@@ -2043,6 +2043,9 @@ def create_main_window(controller: GuiController) -> Any:
             upd_vbox.addWidget(self.updates_auto_check)
 
             upd_btn_row = QHBoxLayout()
+            self.updates_install_btn = QPushButton(self.tr("Download && Install Update"))
+            self.updates_install_btn.setEnabled(False)
+            self.updates_install_btn.clicked.connect(self._install_app_update)
             self.updates_check_btn = QPushButton(self.tr("Check for Updates Now"))
             self.updates_check_btn.clicked.connect(lambda: self._check_updates_interactive(force=True))
             self.updates_open_release_btn = QPushButton(self.tr("Open Release Page"))
@@ -2051,6 +2054,7 @@ def create_main_window(controller: GuiController) -> Any:
             self.updates_copy_apt_btn = QPushButton(self.tr("Copy APT Install Command"))
             self.updates_copy_apt_btn.setProperty("kubukit_allow_while_busy", True)
             self.updates_copy_apt_btn.clicked.connect(self._copy_update_apt_command)
+            upd_btn_row.addWidget(self.updates_install_btn)
             upd_btn_row.addWidget(self.updates_check_btn)
             upd_btn_row.addWidget(self.updates_open_release_btn)
             upd_btn_row.addWidget(self.updates_copy_apt_btn)
@@ -2118,16 +2122,27 @@ def create_main_window(controller: GuiController) -> Any:
                         "Click to open Updates & About."
                     )
                 )
+                self.updates_install_btn.setText(
+                    self.tr(f"Download && Install v{res.latest_version}")
+                )
+                self.updates_install_btn.setEnabled(True)
             else:
                 self.status_version_btn.setText(self.tr(f"v{res.current_version}"))
                 self.status_version_btn.setToolTip(
                     self.tr(f"{res.summary} Click to open Updates & About.")
                 )
+                self.updates_install_btn.setText(self.tr("Download && Install Update"))
+                self.updates_install_btn.setEnabled(False)
 
+            host_line = (
+                f"Host OS: Kubuntu {res.host_os_version} LTS "
+                f"(auto-aligned to v{res.target_major}.x.x series)"
+                if res.host_os_version
+                else f"Target series: Kubuntu {res.target_lts} LTS (v{res.target_major}.x.x)"
+            )
             lines = [
                 (
-                    f"Installed version: v{res.current_version} "
-                    f"(Kubuntu {res.target_lts} LTS series — v{res.current_major}.x.x)"
+                    f"Installed version: v{res.current_version} | {host_line}"
                 ),
                 f"Status: {res.summary}",
             ]
@@ -2135,11 +2150,15 @@ def create_main_window(controller: GuiController) -> Any:
                 cache_note = " (from 24h local cache)" if res.from_cache else " (live GitHub check)"
                 lines.append(f"Last checked: {res.checked_at}{cache_note}")
             if res.update_available:
-                lines.append(f"Install after download: {res.apt_install_command}")
+                lines.append(
+                    "1-click update verifies SHA-256 checksums via PolicyKit daemon and "
+                    "automatically deletes downloaded .deb and SHA256SUMS.txt files."
+                )
             if res.next_major_version and res.next_major_lts:
                 lines.append(
                     f"Note: v{res.next_major_version} for Kubuntu {res.next_major_lts} LTS "
-                    "is also published on GitHub Releases."
+                    "is also published on GitHub Releases (stay on your current series until "
+                    f"upgrading OS to {res.next_major_lts} LTS)."
                 )
             _set_multiline_text(self.updates_status_label, "\n".join(lines))
 
@@ -2220,6 +2239,81 @@ def create_main_window(controller: GuiController) -> Any:
                     )
                 ),
                 status_text=self.tr("Saving update preference..."),
+            )
+
+        def _install_app_update(self) -> None:
+            res = self._latest_update_result
+            if res is None or not res.update_available or not res.latest_version:
+                QMessageBox.information(
+                    self,
+                    self.tr("KubuKit Updates"),
+                    self.tr("No compatible update is currently available. Click 'Check for Updates Now' first."),
+                )
+                return
+
+            target_ver = res.latest_version
+            dry_run = self._is_dry_run()
+            if not dry_run:
+                answer = QMessageBox.question(
+                    self,
+                    self.tr(f"Download & Install KubuKit v{target_ver}"),
+                    self.tr(
+                        f"Download and install KubuKit v{target_ver} (Kubuntu {res.target_lts} LTS)?\n\n"
+                        "• Downloads official .deb + SHA256SUMS.txt from GitHub Releases\n"
+                        "• Verifies SHA-256 checksum, package metadata, and Kubuntu LTS compatibility\n"
+                        "• Installs via PolicyKit daemon (administrator password required)\n"
+                        "• Automatically deletes all downloaded temporary files afterward"
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+
+            def _on_installed(events: list[ProgressEvent]) -> None:
+                detail_event = next(
+                    (ev for ev in reversed(events) if ev.payload),
+                    events[-1] if events else None,
+                )
+                payload = detail_event.payload if detail_event is not None else {}
+                message = (
+                    detail_event.message
+                    if detail_event is not None
+                    else self.tr(f"KubuKit v{target_ver} update processed.")
+                )
+                if payload.get("ok") is False or bool(payload.get("dry_run", False)):
+                    self._report_job_result(events, message, show_dialog=True)
+                    return
+
+                self.statusBar().showMessage(message)
+                restart_ans = QMessageBox.question(
+                    self,
+                    self.tr("Update Installed — Restart KubuKit?"),
+                    self.tr(
+                        f"{message}\n\n"
+                        "Restart KubuKit now to load the newly installed version?"
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if restart_ans == QMessageBox.StandardButton.Yes:
+                    try:
+                        self.controller.launch_fresh_gui()
+                        self.close()
+                    except OSError as exc:
+                        QMessageBox.warning(self, self.tr("Restart KubuKit"), str(exc))
+
+            self._start_worker(
+                lambda token, emit: self.controller.install_app_update(
+                    target_ver, dry_run=dry_run, token=token, on_event=emit
+                ),
+                _on_installed,
+                status_text=self.tr(
+                    f"Previewing KubuKit v{target_ver} self-update..."
+                    if dry_run
+                    else f"Downloading, verifying SHA-256, and installing KubuKit v{target_ver}..."
+                ),
+                cancellable=dry_run,
             )
 
         def _open_github_link(self, url: str) -> None:
