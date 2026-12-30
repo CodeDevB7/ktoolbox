@@ -3104,6 +3104,7 @@ def create_main_window(controller: GuiController) -> Any:
                 )
             )
             bat_vbox.addWidget(dualboot_note)
+            self.battery_box.setVisible(False)
             layout.addWidget(self.battery_box)
             layout.addStretch(1)
             return _wrap_scroll(page)
