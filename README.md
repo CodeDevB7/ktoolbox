@@ -170,7 +170,7 @@ kubukit --help       # Full CLI help (alias: kkit)
 - **Background Upgrade Resilience:** Daemon APT transactions use `-o DPkg::Lock::Timeout=120`, `NEEDRESTART_SUSPEND=1`, and `/etc/needrestart/conf.d/99-kubukit.conf` so concurrent `unattended-upgrades` or `needrestart` hooks never interrupt active operations.
 - **Trash-first & Reversible:** User-space cleanup always moves files to Trash (`gio trash --`), browser/desktop overrides create automatic backups before modifying `~/.local/share/applications/` or `user.js`, DNS uses a single drop-in (`/etc/systemd/resolved.conf.d/99-kubukit-dns.conf`), and Snap removal is reversible via `99-kubukit-nosnap.pref` while preserving `~/snap`.
 - **Native KDE Breeze UI:** The Qt 6 GUI uses zero hardcoded stylesheets so KDE Breeze Light/Dark themes and Plasma 6 Wayland integration work natively, with automatic live status refresh whenever you switch sidebar pages or sub-tabs.
-- **Verified End-to-End:** Backed by **154 automated unit tests** (`pytest` + `ruff`) and a reusable 13-step Kubuntu 26.04 LTS KVM E2E self-test suite ([scripts/vm_self_test.py](scripts/vm_self_test.py)).
+- **Verified End-to-End:** Backed by **155 automated unit tests** (`pytest` + `ruff`) and a reusable 13-step Kubuntu 26.04 LTS KVM E2E self-test suite ([scripts/vm_self_test.py](scripts/vm_self_test.py)).
 
 ## Project Documentation
 - [AGENTS.md](AGENTS.md) — Architecture boundaries, English-only app standard, and security guardrails.

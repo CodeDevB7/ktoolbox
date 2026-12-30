@@ -900,3 +900,80 @@ def test_debian_packaging_ci_and_vm_checklist_consistency() -> None:
         mod_name, _, func_name = target.partition(":")
         mod = importlib.import_module(mod_name)
         assert callable(getattr(mod, func_name, None)), f"Broken entrypoint: {target}"
+
+
+def test_gui_window_dataclass_attribute_wiring() -> None:
+    """Permanent AST guard: every status/dataclass field accessed in window.py really exists."""
+    import ast
+    import dataclasses
+    import importlib
+    import pkgutil
+
+    import kubukit
+
+    all_dc: dict[str, set[str]] = {}
+    for _, modname, _ in pkgutil.walk_packages(kubukit.__path__, prefix="kubukit."):
+        if "interfaces.gui.window" in modname or "interfaces.tui" in modname:
+            continue
+        mod = importlib.import_module(modname)
+        for name in dir(mod):
+            obj = getattr(mod, name)
+            if isinstance(obj, type) and dataclasses.is_dataclass(obj):
+                all_dc[name] = {f.name for f in dataclasses.fields(obj)} | {
+                    k for k in dir(obj) if not k.startswith("_")
+                }
+
+    method_var_types: dict[str, dict[str, str]] = {
+        "_refresh_dashboard": {"report": "DoctorReport", "chk": "DiagnosticCheck"},
+        "_refresh_apps": {"app": "InstalledApp"},
+        "_refresh_package_sources": {
+            "status": "PackageSourcesStatus",
+            "fp": "FlatpakSetupStatus",
+            "snap": "SnapRemovalPreflight",
+        },
+        "_refresh_browsers_status": {"b": "BrowserAccelStatus"},
+        "_refresh_gpu_media": {
+            "g": "GpuDevice",
+            "active_nv": "ActiveNvidiaDriver",
+            "rec": "GpuDriverRecommendation",
+            "sb": "SecureBootStatus",
+            "media": "MediaAccelStatus",
+            "b": "BrowserAccelStatus",
+            "mic": "CleanMicStatus",
+            "src": "MicSourceInfo",
+        },
+        "_refresh_gaming": {"st": "GamingStatus", "hyb": "HybridGpuGamingStatus"},
+        "_refresh_power": {"status": "PowerStatus", "tel": "BatteryTelemetry"},
+        "_refresh_dns": {"status": "DnsStatus"},
+        "_refresh_waydroid": {"status": "WaydroidStatus", "gpu": "WaydroidGpuOption"},
+        "_refresh_zerotier": {"n": "ZeroTierNetwork"},
+        "_refresh_protonvpn": {"status": "ProtonVpnStatus"},
+        "_refresh_virtmanager": {"status": "VirtManagerStatus"},
+        "_detect_snapshots": {"readiness": "SnapshotReadiness"},
+        "_open_timeshift_with_space_guard": {"r": "SnapshotReadiness"},
+        "_build_settings_page": {"cfg": "KubuKitConfig"},
+    }
+
+    window_path = REPO_ROOT / "src" / "kubukit" / "interfaces" / "gui" / "window.py"
+    tree = ast.parse(window_path.read_text(encoding="utf-8"), filename=str(window_path))
+    violations: list[str] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in method_var_types:
+            vmap = method_var_types[node.name]
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name):
+                    vname = sub.value.id
+                    if vname in vmap:
+                        dc_name = vmap[vname]
+                        allowed = all_dc.get(dc_name)
+                        assert allowed is not None, f"Unknown dataclass {dc_name}"
+                        if sub.attr not in allowed:
+                            violations.append(
+                                f"window.py:{sub.lineno} ({node.name}): "
+                                f"{vname}.{sub.attr} does not exist on {dc_name}"
+                            )
+
+    assert not violations, (
+        "Broken dataclass field accesses detected in window.py:\n" + "\n".join(violations)
+    )
