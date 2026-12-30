@@ -544,6 +544,7 @@ def create_main_window(controller: GuiController) -> Any:
                 0: self._refresh_apps,
                 1: self._refresh_package_sources,
                 2: self._refresh_browsers_install_status,
+                3: self._refresh_startup_apps,
             }
             loader = loaders.get(idx)
             if loader is not None:
@@ -926,6 +927,15 @@ def create_main_window(controller: GuiController) -> Any:
             layout.addWidget(self.apps_table)
 
             actions = QHBoxLayout()
+            add_appimage_btn = QPushButton(self.tr("Add AppImage..."))
+            add_appimage_btn.setToolTip(
+                self.tr(
+                    "Copy a local .AppImage into ~/Applications, mark executable, "
+                    "and add a Start Menu shortcut (zero root required)."
+                )
+            )
+            add_appimage_btn.clicked.connect(self._add_appimage_dialog)
+            actions.addWidget(add_appimage_btn)
             actions.addStretch(1)
             uninstall_btn = QPushButton(self.tr("Uninstall..."))
             uninstall_btn.clicked.connect(self._uninstall_selected_app)
@@ -996,6 +1006,26 @@ def create_main_window(controller: GuiController) -> Any:
             snap_row.addStretch(1)
             snap_vbox.addLayout(snap_row)
             src_layout.addWidget(snap_box)
+
+            fonts_box = QGroupBox(self.tr("Office && Windows Document Fonts Compatibility"))
+            fonts_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            fonts_vbox = QVBoxLayout(fonts_box)
+            self.office_fonts_label = _make_info_label(
+                self.tr(
+                    "Installs open-source metric-compatible fonts for LibreOffice & documents "
+                    "(Carlito ≈ Calibri, Caladea ≈ Cambria, Liberation 2 ≈ Arial / Times New Roman). "
+                    "Never changes KDE Plasma system UI fonts."
+                )
+            )
+            fonts_vbox.addWidget(self.office_fonts_label)
+            fonts_row = QHBoxLayout()
+            self.office_fonts_btn = QPushButton(self.tr("Install Office Fonts"))
+            self.office_fonts_btn.clicked.connect(self._install_office_fonts)
+            fonts_row.addWidget(self.office_fonts_btn)
+            fonts_row.addStretch(1)
+            fonts_vbox.addLayout(fonts_row)
+            src_layout.addWidget(fonts_box)
+
             src_layout.addStretch(1)
             tabs.addTab(_wrap_scroll(sources_tab), self.tr("Package Sources (Flatpak / Snap)"))
 
@@ -1077,6 +1107,53 @@ def create_main_window(controller: GuiController) -> Any:
             br_layout.addWidget(br_action_box)
             br_layout.addStretch(1)
             tabs.addTab(_wrap_scroll(browsers_tab), self.tr("Web Browsers"))
+
+            # Tab 4: Startup Apps (FreeDesktop user-space autostart, 100% synced with KDE)
+            startup_tab = QWidget()
+            st_layout = QVBoxLayout(startup_tab)
+            st_info = _make_info_label(
+                self.tr(
+                    "Manage non-essential startup applications in ~/.config/autostart/ "
+                    "(100% user-space, synced with KDE System Settings -> Autostart; "
+                    "essential Plasma/security/audio daemons are protected)."
+                )
+            )
+            st_layout.addWidget(st_info)
+
+            self.startup_table = QTableWidget(0, 4)
+            self.startup_table.setHorizontalHeaderLabels(
+                [
+                    self.tr("Status"),
+                    self.tr("Application"),
+                    self.tr("Scope"),
+                    self.tr("Desktop ID"),
+                ]
+            )
+            st_header = self.startup_table.horizontalHeader()
+            st_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            st_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            st_header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+            st_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+            self.startup_table.setSelectionBehavior(
+                QAbstractItemView.SelectionBehavior.SelectRows
+            )
+            self.startup_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            st_layout.addWidget(self.startup_table)
+
+            st_btn_row = QHBoxLayout()
+            st_refresh_btn = QPushButton(self.tr("Refresh Startup Apps"))
+            st_refresh_btn.clicked.connect(self._refresh_startup_apps)
+            st_enable_btn = QPushButton(self.tr("Enable Selected"))
+            st_enable_btn.clicked.connect(lambda: self._toggle_selected_startup_app(True))
+            st_disable_btn = QPushButton(self.tr("Disable Selected"))
+            st_disable_btn.clicked.connect(lambda: self._toggle_selected_startup_app(False))
+            st_btn_row.addWidget(st_refresh_btn)
+            st_btn_row.addStretch(1)
+            st_btn_row.addWidget(st_enable_btn)
+            st_btn_row.addWidget(st_disable_btn)
+            st_layout.addLayout(st_btn_row)
+            tabs.addTab(startup_tab, self.tr("Startup Apps"))
+
             tabs.currentChanged.connect(self._on_apps_subtab_changed)
 
             outer_layout.addWidget(tabs)
@@ -1122,12 +1199,171 @@ def create_main_window(controller: GuiController) -> Any:
                     self.fp_setup_btn.setText(self.tr("Verify / Update Flatpak && Flathub"))
                 else:
                     self.fp_setup_btn.setText(self.tr("Install && Configure Flatpak + Flathub"))
+                if status.office_fonts_installed:
+                    _set_multiline_text(
+                        self.office_fonts_label,
+                        self.tr(
+                            "Status: INSTALLED (Carlito ≈ Calibri, Caladea ≈ Cambria, "
+                            "Liberation 2 ≈ Arial / Times New Roman).\n"
+                            "Desktop UI fonts are untouched."
+                        ),
+                    )
+                    self.office_fonts_btn.setText(self.tr("Verify / Update Office Fonts"))
+                else:
+                    missing_str = ", ".join(status.missing_office_fonts) or "office font packages"
+                    _set_multiline_text(
+                        self.office_fonts_label,
+                        self.tr(
+                            f"Status: Not fully installed (missing: {missing_str}).\n"
+                            "Installs open-source metric-compatible Office fonts for LibreOffice "
+                            "without altering KDE Plasma system UI fonts."
+                        ),
+                    )
+                    self.office_fonts_btn.setText(self.tr("Install Office Fonts"))
                 self.statusBar().showMessage(self.tr("Package sources status updated."))
 
             self._start_worker(
                 lambda token, _emit: self.controller.load_package_sources(token=token),
                 _done,
                 status_text=self.tr("Inspecting Flatpak and Snap package sources..."),
+            )
+
+        def _install_office_fonts(self) -> None:
+            dry_run = self._is_dry_run()
+            self._start_worker(
+                lambda token, emit: self.controller.install_office_fonts(
+                    dry_run=dry_run, token=token, on_event=emit
+                ),
+                lambda events: self._report_job_result(
+                    events,
+                    self.tr("Office-compatible fonts installation processed."),
+                    refresh_cb=self._refresh_package_sources,
+                    show_dialog=True,
+                ),
+                status_text=self.tr(
+                    "Previewing Office fonts installation..."
+                    if dry_run
+                    else "Installing open-source Office-compatible fonts..."
+                ),
+                cancellable=dry_run,
+            )
+
+        def _add_appimage_dialog(self) -> None:
+            selected, _ = QFileDialog.getOpenFileName(
+                self,
+                self.tr("Select AppImage File to Add to Start Menu"),
+                str(Path.home() / "Downloads"),
+                self.tr("AppImage Files (*.AppImage *.appimage);;All Files (*)"),
+            )
+            if not selected:
+                return
+            source_path = Path(selected)
+            dry_run = self._is_dry_run()
+
+            def _on_registered(events: list[ProgressEvent]) -> None:
+                detail_event = next(
+                    (ev for ev in reversed(events) if ev.payload),
+                    events[-1] if events else None,
+                )
+                payload = detail_event.payload if detail_event is not None else {}
+                self._report_job_result(
+                    events,
+                    self.tr(f"AppImage '{source_path.name}' processed."),
+                    refresh_cb=self._refresh_apps,
+                    show_dialog=True,
+                )
+                if not dry_run and payload.get("ok") and payload.get("fuse2_installed") is False:
+                    ans = QMessageBox.question(
+                        self,
+                        self.tr("Optional FUSE2 Runtime (libfuse2t64)"),
+                        self.tr(
+                            "Your AppImage is registered, but 'libfuse2t64' is not installed.\n\n"
+                            "Many AppImages require libfuse2t64 to launch on Kubuntu 26.04 "
+                            "(safe library-only package; zero conflict with fuse3 or KDE Plasma).\n\n"
+                            "Install libfuse2t64 now?"
+                        ),
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.Yes,
+                    )
+                    if ans == QMessageBox.StandardButton.Yes:
+                        self._start_worker(
+                            lambda token, emit: self.controller.install_appimage_fuse2(
+                                dry_run=False, token=token, on_event=emit
+                            ),
+                            lambda evs: self._report_job_result(
+                                evs,
+                                self.tr("libfuse2t64 installation completed."),
+                                show_dialog=True,
+                            ),
+                            status_text=self.tr("Installing libfuse2t64 for AppImage runtime..."),
+                            cancellable=False,
+                        )
+
+            self._start_worker(
+                lambda token, emit: self.controller.register_appimage(
+                    source_path, dry_run=dry_run, token=token, on_event=emit
+                ),
+                _on_registered,
+                status_text=self.tr(
+                    f"Previewing AppImage integration for {source_path.name}..."
+                    if dry_run
+                    else f"Copying {source_path.name} to ~/Applications and creating Start Menu entry..."
+                ),
+                cancellable=dry_run,
+            )
+
+        def _refresh_startup_apps(self) -> None:
+            def _done(entries: list[Any]) -> None:
+                self.startup_table.setRowCount(len(entries))
+                for idx, entry in enumerate(entries):
+                    status_item = QTableWidgetItem(
+                        self.tr("Enabled") if entry.enabled else self.tr("Disabled")
+                    )
+                    status_item.setData(Qt.ItemDataRole.UserRole, entry.desktop_id)
+                    self.startup_table.setItem(idx, 0, status_item)
+                    self.startup_table.setItem(idx, 1, QTableWidgetItem(entry.name))
+                    self.startup_table.setItem(idx, 2, QTableWidgetItem(entry.scope.title()))
+                    self.startup_table.setItem(idx, 3, QTableWidgetItem(entry.desktop_id))
+                self.statusBar().showMessage(
+                    self.tr(f"Loaded {len(entries)} manageable startup application(s).")
+                )
+
+            self._start_worker(
+                lambda token, _emit: self.controller.load_startup_apps(token=token),
+                _done,
+                status_text=self.tr("Scanning user & XDG startup applications..."),
+            )
+
+        def _toggle_selected_startup_app(self, enabled: bool) -> None:
+            row = self.startup_table.currentRow()
+            if row < 0:
+                QMessageBox.information(
+                    self,
+                    self.tr("Startup Apps"),
+                    self.tr("Select a startup application in the table first."),
+                )
+                return
+            item = self.startup_table.item(row, 0)
+            desktop_id = str(item.data(Qt.ItemDataRole.UserRole)) if item is not None else ""
+            if not desktop_id:
+                return
+            dry_run = self._is_dry_run()
+            self._start_worker(
+                lambda token, emit: self.controller.set_startup_app_enabled(
+                    desktop_id, enabled, dry_run=dry_run, token=token, on_event=emit
+                ),
+                lambda events: self._report_job_result(
+                    events,
+                    self.tr(f"Updated startup state for {desktop_id}."),
+                    refresh_cb=self._refresh_startup_apps,
+                    show_dialog=True,
+                ),
+                status_text=self.tr(
+                    f"Previewing startup change for {desktop_id}..."
+                    if dry_run
+                    else f"{'Enabling' if enabled else 'Disabling'} startup app {desktop_id}..."
+                ),
+                cancellable=dry_run,
             )
 
         def _setup_flatpak(self) -> None:
@@ -2100,6 +2336,15 @@ def create_main_window(controller: GuiController) -> Any:
                 link_btn.setProperty("kubukit_allow_while_busy", True)
                 link_btn.clicked.connect(lambda _checked=False, target=url: self._open_github_link(target))
                 links_row.addWidget(link_btn)
+            copy_summary_btn = QPushButton(self.tr("Copy Safe System Summary"))
+            copy_summary_btn.setToolTip(
+                self.tr(
+                    "Copies a privacy-sanitized system summary (no usernames, IPs, or hostnames) "
+                    "ready to paste into GitHub bug reports."
+                )
+            )
+            copy_summary_btn.clicked.connect(self._copy_safe_system_summary)
+            links_row.addWidget(copy_summary_btn)
             links_row.addStretch(1)
             about_vbox.addLayout(links_row)
             layout.addWidget(about_box)
@@ -2341,6 +2586,30 @@ def create_main_window(controller: GuiController) -> Any:
             if clipboard is not None:
                 clipboard.setText(cmd)
             self.statusBar().showMessage(self.tr(f"Copied: {cmd}"))
+
+        def _copy_safe_system_summary(self) -> None:
+            def _done(summary_md: str) -> None:
+                clipboard = QApplication.clipboard()
+                if clipboard is not None:
+                    clipboard.setText(summary_md)
+                self.statusBar().showMessage(
+                    self.tr("Copied privacy-sanitized system summary to clipboard.")
+                )
+                QMessageBox.information(
+                    self,
+                    self.tr("System Summary Copied"),
+                    self.tr(
+                        "Copied a privacy-sanitized system summary (usernames, paths, hostnames, "
+                        "IPs, and MAC addresses stripped) to your clipboard:\n\n"
+                        f"{summary_md}"
+                    ),
+                )
+
+            self._start_worker(
+                lambda token, _emit: self.controller.build_safe_system_summary(token=token),
+                _done,
+                status_text=self.tr("Building privacy-sanitized system summary..."),
+            )
 
         def _build_gpu_media_page(self) -> QWidget:
             page = QWidget()
@@ -3461,11 +3730,40 @@ def create_main_window(controller: GuiController) -> Any:
             bat_vbox.addWidget(dualboot_note)
             self.battery_box.setVisible(False)
             layout.addWidget(self.battery_box)
+
+            zram_box = QGroupBox(self.tr("ZRAM Memory Compression (Anti-Freeze)"))
+            zram_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            zram_vbox = QVBoxLayout(zram_box)
+            self.zram_status_label = _make_info_label(
+                self.tr(
+                    "Checking ZRAM memory compression (systemd-zram-generator)...\n"
+                    "Compresses idle RAM pages with zstd (similar to Windows Memory Compression) "
+                    "without touching /etc/fstab or existing disk swapfiles."
+                )
+            )
+            zram_vbox.addWidget(self.zram_status_label)
+            zram_btn_row = QHBoxLayout()
+            self.zram_enable_btn = QPushButton(self.tr("Enable ZRAM (zstd)"))
+            self.zram_enable_btn.clicked.connect(lambda: self._toggle_zram(True))
+            self.zram_disable_btn = QPushButton(self.tr("Disable ZRAM"))
+            self.zram_disable_btn.clicked.connect(lambda: self._toggle_zram(False))
+            zram_btn_row.addWidget(self.zram_enable_btn)
+            zram_btn_row.addWidget(self.zram_disable_btn)
+            zram_btn_row.addStretch(1)
+            zram_vbox.addLayout(zram_btn_row)
+            layout.addWidget(zram_box)
+
             layout.addStretch(1)
             return _wrap_scroll(page)
 
         def _refresh_power(self) -> None:
-            def _done(status: Any) -> None:
+            async def _load_both(token: CancellationToken, _emit: Any) -> tuple[Any, Any]:
+                p_st = await self.controller.load_power(token=token)
+                z_st = await self.controller.load_zram_status(token=token)
+                return p_st, z_st
+
+            def _done(pair: tuple[Any, Any]) -> None:
+                status, zram = pair
                 prof = status.current_profile.value if status.current_profile else "unknown"
                 self.battery_box.setVisible(bool(status.battery_controls_supported))
                 if status.available_profiles:
@@ -3537,12 +3835,50 @@ def create_main_window(controller: GuiController) -> Any:
                         f"{note}"
                     ),
                 )
-                self.statusBar().showMessage(self.tr("Power and battery status updated."))
+                swap_str = format_bytes(zram.disk_swap_bytes) if zram.disk_swap_bytes else "none"
+                _set_multiline_text(
+                    self.zram_status_label,
+                    self.tr(
+                        f"Status: {zram.summary}\n"
+                        f"Disk swap (untouched): {swap_str} | "
+                        f"Drop-in config: {'present' if zram.dropin_present else 'not configured'}"
+                    ),
+                )
+                self.zram_enable_btn.setText(
+                    self.tr("Re-apply ZRAM (zstd)") if zram.active else self.tr("Enable ZRAM (zstd)")
+                )
+                self.zram_enable_btn.setEnabled(not zram.legacy_zram_config_installed)
+                self.zram_disable_btn.setEnabled(bool(zram.dropin_present or zram.active))
+                self.statusBar().showMessage(self.tr("Power, battery, and ZRAM status updated."))
 
             self._start_worker(
-                lambda token, _emit: self.controller.load_power(token=token),
+                _load_both,
                 _done,
-                status_text=self.tr("Inspecting power profile and battery controls..."),
+                status_text=self.tr("Inspecting power profile, battery, and ZRAM..."),
+            )
+
+        def _toggle_zram(self, enabled: bool) -> None:
+            dry_run = self._is_dry_run()
+            self._start_worker(
+                lambda token, emit: self.controller.set_zram_enabled(
+                    enabled, dry_run=dry_run, token=token, on_event=emit
+                ),
+                lambda events: self._report_job_result(
+                    events,
+                    self.tr("ZRAM memory compression updated."),
+                    refresh_cb=self._refresh_power,
+                    show_dialog=True,
+                ),
+                status_text=self.tr(
+                    "Previewing ZRAM configuration..."
+                    if dry_run
+                    else (
+                        "Enabling ZRAM memory compression (zstd)..."
+                        if enabled
+                        else "Disabling ZRAM memory compression..."
+                    )
+                ),
+                cancellable=dry_run,
             )
 
         def _report_job_result(
