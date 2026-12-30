@@ -10,19 +10,19 @@
 
 ## Why KubuKit?
 
-I built KubuKit as a longtime Windows user transitioning to Linux (Kubuntu / KDE Plasma 6). Moving to Linux is exciting, but everyday tasks that Windows users take for granted — like managing apps across multiple formats, setting up NVIDIA/VA-API video acceleration, gaming dependencies, or Lenovo battery conservation mode — are often scattered across terminal commands and forum guides.
+I built KubuKit as a longtime Windows user transitioning to Linux. Moving to Linux is exciting, but everyday tasks that Windows users take for granted — like managing apps across multiple formats, setting up NVIDIA/VA-API video acceleration, fixing muffled built-in laptop mics, configuring gaming dependencies, or toggling Lenovo battery conservation mode — are often scattered across terminal commands and forum guides.
 
-KubuKit bridges that gap in one native KDE Breeze app: it makes day-to-day Linux maintenance approachable without taking control away from the user, running the GUI as root, or replacing KDE's built-in tools.
+KubuKit brings those everyday essentials together in one native KDE Breeze app, keeping Linux approachable without taking control away from you, running the GUI as root, or replacing KDE's built-in tools.
 
 ## Screenshots (Native KDE Plasma 6 Breeze)
 
-### System Health Dashboard & Quick Fixes
+### System Health Dashboard, Dual-Boot Recovery & Quick Fixes
 ![KubuKit Dashboard and System Doctor](docs/screenshots/dashboard.png)
 
-### GPU Drivers, VA-API Hardware Acceleration & Codecs
-![KubuKit GPU and Media Acceleration](docs/screenshots/gpu-media.png)
+### GPU Drivers, VA-API Hardware Acceleration, Codecs & Clean Mic DSP
+![KubuKit GPU, Media and Audio](docs/screenshots/gpu-media.png)
 
-### Kubuntu Gaming Setup (Steam, Lutris, 32-bit Vulkan & GameMode)
+### Kubuntu Gaming Setup (Steam, Hybrid GPU / PRIME, Lutris & 32-bit Vulkan)
 ![KubuKit Gaming Setup](docs/screenshots/gaming.png)
 
 ## Features
